@@ -13,4 +13,11 @@ export default defineConfig({
       '/uploads': apiTarget,
     },
   },
+  // `npm run preview` serves the production build and must forward API calls too.
+  preview: {
+    proxy: {
+      '/api': apiTarget,
+      '/uploads': apiTarget,
+    },
+  },
 })

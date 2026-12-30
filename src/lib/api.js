@@ -39,6 +39,13 @@ async function request(method, url, { body, form, admin = false } = {}) {
   if (res.status === 401 && admin && url !== '/api/admin/login') {
     window.dispatchEvent(new Event('horeca:unauthorised'))
   }
+  if (res.status === 404 && !data) {
+    // Not JSON: the request never reached the API, so the page is not served with the API proxy.
+    throw new ApiError(
+      `The sign-in service was not found (404 at ${url}). Open the site at http://localhost:5173 (npm run dev) or http://localhost:4000 (npm start).`,
+      404,
+    )
+  }
   if (!res.ok) {
     throw new ApiError(data?.error || `Request failed (${res.status}).`, res.status, data?.fields || {})
   }
