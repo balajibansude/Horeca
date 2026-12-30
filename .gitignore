@@ -1,0 +1,28 @@
+# Dependencies and build output
+node_modules
+dist
+
+# Secrets and local configuration (never commit real values)
+.env
+.env.*
+!.env.example
+
+# Local database, uploads and logs (may contain customer enquiries and admin data)
+data
+uploads
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# Test and tool output
+screenshots
+coverage
+
+# Personal reference photos (not used by the website)
+WhatsApp Image*
+
+# Editor and OS files
+.DS_Store
+.vscode
+.idea
