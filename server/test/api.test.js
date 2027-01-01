@@ -7,6 +7,7 @@ import { createApp } from '../app.js'
 import { openDatabase } from '../db.js'
 import { seedIfNeeded } from '../seeder.js'
 import { bootstrapAdmin } from '../auth.js'
+import { createSqliteStore } from '../store/sqliteStore.js'
 
 const EMAIL = 'admin@test.local'
 const PASSWORD = 'correct horse battery staple'
@@ -26,9 +27,10 @@ async function startServer({ enquiryLimit = 1000 } = {}) {
     enquiryLimit,
   }
   const db = openDatabase(config.databasePath)
+  const store = createSqliteStore(db)
   seedIfNeeded(db)
-  bootstrapAdmin(db, { email: EMAIL, password: PASSWORD }, { info() {}, warn() {} })
-  const app = createApp({ db, config })
+  await bootstrapAdmin(store, { email: EMAIL, password: PASSWORD }, { info() {}, warn() {} })
+  const app = createApp({ store, config })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))
   })

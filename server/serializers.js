@@ -1,4 +1,6 @@
 const parseJson = (value, fallback) => {
+  if (value === null || value === undefined) return fallback
+  if (typeof value === 'object') return value
   try {
     const parsed = JSON.parse(value)
     return parsed ?? fallback

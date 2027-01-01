@@ -4,7 +4,7 @@ import express from 'express'
 import multer from 'multer'
 import { adminRouter } from './routes/admin.js'
 import { publicRouter } from './routes/public.js'
-import { createUploader } from './uploads.js'
+import { createMemoryUploader, createUploader } from './uploads.js'
 import { HttpError } from './validation.js'
 
 function securityHeaders(req, res, next) {
@@ -16,7 +16,7 @@ function securityHeaders(req, res, next) {
   next()
 }
 
-function errorHandler(config) {
+function errorHandler() {
   // Express requires four arguments to recognise an error handler.
   return (error, req, res, next) => {
     if (res.headersSent) return next(error)
@@ -41,32 +41,34 @@ function errorHandler(config) {
   }
 }
 
-/** Builds the Express app. Database and uploader are injected so tests can use temporary storage. */
-export function createApp({ db, config }) {
+/** Builds the Express app. Store and uploader are injected so tests can use temporary storage. */
+export function createApp({ store, config }) {
   const app = express()
   app.disable('x-powered-by')
-  app.set('trust proxy', false)
+  app.set('trust proxy', config.trustProxy ?? false)
   app.use(securityHeaders)
   app.use(express.json({ limit: '100kb' }))
 
-  const uploader = createUploader(config.uploadDir)
+  const uploader = store.kind === 'supabase' ? createMemoryUploader() : createUploader(config.uploadDir)
 
-  app.use('/api', publicRouter(db, { enquiryLimit: config.enquiryLimit }))
-  app.use('/api/admin', adminRouter(db, { config, uploader }))
+  app.use('/api', publicRouter(store, { enquiryLimit: config.enquiryLimit }))
+  app.use('/api/admin', adminRouter(store, { config, uploader }))
 
-  app.use(
-    '/uploads',
-    express.static(config.uploadDir, {
-      dotfiles: 'deny',
-      index: false,
-      setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff'),
-    }),
-  )
+  if (store.kind !== 'supabase') {
+    app.use(
+      '/uploads',
+      express.static(config.uploadDir, {
+        dotfiles: 'deny',
+        index: false,
+        setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff'),
+      }),
+    )
+  }
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }))
 
-  // Serve the built frontend in production; the React router handles all other paths.
-  if (fs.existsSync(path.join(config.distDir, 'index.html'))) {
+  // Serve the built frontend in standalone production; on Vercel the CDN serves dist/.
+  if (!process.env.VERCEL && fs.existsSync(path.join(config.distDir, 'index.html'))) {
     app.use(express.static(config.distDir, { index: false, maxAge: '1h' }))
     app.use((req, res, next) => {
       if (req.method !== 'GET' && req.method !== 'HEAD') return next()
@@ -74,6 +76,6 @@ export function createApp({ db, config }) {
     })
   }
 
-  app.use(errorHandler(config))
+  app.use(errorHandler())
   return app
 }

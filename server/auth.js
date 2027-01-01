@@ -33,13 +33,13 @@ export function verifyAgainstDummy(password) {
 
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex')
 
-export function getAdmin(db) {
-  return db.prepare('SELECT id, email, password_hash FROM admin WHERE id = 1').get() || null
+export async function getAdmin(store) {
+  return store.getAdmin()
 }
 
 /** Creates the single administrator on first start from environment variables. */
-export function bootstrapAdmin(db, { email, password }, log = console) {
-  if (getAdmin(db)) return 'exists'
+export async function bootstrapAdmin(store, { email, password }, log = console) {
+  if (await store.getAdmin()) return 'exists'
   if (!email || !password) {
     log.warn('[auth] No administrator exists. Set ADMIN_EMAIL and ADMIN_PASSWORD once to create it, then remove ADMIN_PASSWORD.')
     return 'missing'
@@ -47,39 +47,36 @@ export function bootstrapAdmin(db, { email, password }, log = console) {
   if (password.length < MIN_PASSWORD_LENGTH) {
     throw new Error(`ADMIN_PASSWORD must be at least ${MIN_PASSWORD_LENGTH} characters.`)
   }
-  db.prepare('INSERT INTO admin (id, email, password_hash, updated_at) VALUES (1, ?, ?, ?)').run(
+  await store.createAdmin({
     email,
-    hashPassword(password),
-    new Date().toISOString(),
-  )
+    passwordHash: hashPassword(password),
+    updatedAt: new Date().toISOString(),
+  })
   log.info(`[auth] Administrator account created for ${email}.`)
   return 'created'
 }
 
-export function createSession(db, hours) {
-  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now())
+export async function createSession(store, hours) {
   const token = crypto.randomBytes(32).toString('base64url')
-  db.prepare('INSERT INTO sessions (token_hash, expires_at, created_at) VALUES (?, ?, ?)').run(
-    sha256(token),
-    Date.now() + hours * 60 * 60 * 1000,
-    new Date().toISOString(),
-  )
+  await store.createSession({
+    tokenHash: sha256(token),
+    expiresAt: Date.now() + hours * 60 * 60 * 1000,
+    createdAt: new Date().toISOString(),
+  })
   return token
 }
 
-export function findSession(db, token) {
+export async function findSession(store, token) {
   if (!token) return null
-  const row = db.prepare('SELECT token_hash, expires_at FROM sessions WHERE token_hash = ?').get(sha256(token))
-  if (!row || row.expires_at < Date.now()) return null
-  return row
+  return store.findSession(sha256(token))
 }
 
-export function deleteSession(db, token) {
-  if (token) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token))
+export async function deleteSession(store, token) {
+  if (token) await store.deleteSession(sha256(token))
 }
 
-export function deleteAllSessions(db) {
-  db.prepare('DELETE FROM sessions').run()
+export async function deleteAllSessions(store) {
+  await store.deleteAllSessions()
 }
 
 export function readCookie(req, name) {
@@ -125,11 +122,12 @@ export function requireAdminHeader(req, res, next) {
   next()
 }
 
-export function requireAdmin(db) {
-  return (req, res, next) => {
-    const session = findSession(db, readCookie(req, SESSION_COOKIE))
+export function requireAdmin(store) {
+  return async (req, res, next) => {
+    const token = readCookie(req, SESSION_COOKIE)
+    const session = await findSession(store, token)
     if (!session) return res.status(401).json({ error: 'Please sign in to continue.' })
-    req.adminToken = readCookie(req, SESSION_COOKIE)
+    req.adminToken = token
     next()
   }
 }

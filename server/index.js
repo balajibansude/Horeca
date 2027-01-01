@@ -1,21 +1,21 @@
 import { config } from './config.js'
 import { createApp } from './app.js'
 import { bootstrapAdmin } from './auth.js'
-import { openDatabase } from './db.js'
-import { seedIfNeeded } from './seeder.js'
+import { createStore } from './store/index.js'
 
-const db = openDatabase(config.databasePath)
-seedIfNeeded(db)
-bootstrapAdmin(db, { email: config.adminEmail, password: config.adminBootstrapPassword })
+const store = await createStore(config)
+await store.seedIfNeeded()
+await bootstrapAdmin(store, { email: config.adminEmail, password: config.adminBootstrapPassword })
 
-const app = createApp({ db, config })
+const app = createApp({ store, config })
 const server = app.listen(config.port, () => {
-  console.log(`[server] HORECA API and site listening on http://localhost:${config.port}`)
+  const mode = store.kind === 'supabase' ? 'Supabase' : 'SQLite'
+  console.log(`[server] HORECA API (${mode}) and site listening on http://localhost:${config.port}`)
 })
 
 function shutdown() {
   server.close(() => {
-    db.close()
+    store.close()
     process.exit(0)
   })
 }

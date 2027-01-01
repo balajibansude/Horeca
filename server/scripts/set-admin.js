@@ -1,8 +1,8 @@
-// Sets or resets the single administrator account.
+// Sets or resets the single administrator account (works with Supabase or SQLite).
 // Usage: ADMIN_EMAIL=you@example.com ADMIN_NEW_PASSWORD='long passphrase' npm run admin:set
 import { config } from '../config.js'
 import { deleteAllSessions, hashPassword, MIN_PASSWORD_LENGTH } from '../auth.js'
-import { openDatabase } from '../db.js'
+import { createStore } from '../store/index.js'
 
 const email = (process.env.ADMIN_EMAIL || '').trim().toLowerCase()
 const password = process.env.ADMIN_NEW_PASSWORD || ''
@@ -16,13 +16,10 @@ if (password.length < MIN_PASSWORD_LENGTH) {
   process.exit(1)
 }
 
-const db = openDatabase(config.databasePath)
+const store = await createStore(config)
 const now = new Date().toISOString()
-db.prepare(
-  `INSERT INTO admin (id, email, password_hash, updated_at) VALUES (1, ?, ?, ?)
-   ON CONFLICT(id) DO UPDATE SET email = excluded.email, password_hash = excluded.password_hash, updated_at = excluded.updated_at`,
-).run(email, hashPassword(password), now)
-deleteAllSessions(db)
-db.close()
-console.log(`Administrator set to ${email}. All existing sessions were signed out.`)
+await store.upsertAdmin({ email, passwordHash: hashPassword(password), updatedAt: now })
+await deleteAllSessions(store)
+store.close()
+console.log(`Administrator set to ${email} (${store.kind}). All existing sessions were signed out.`)
 console.log('Unset ADMIN_NEW_PASSWORD now; it is not stored anywhere.')

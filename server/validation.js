@@ -9,6 +9,11 @@ export class HttpError extends Error {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE = /^\+?\d{10,13}$/
 const IMAGE_PATH = /^\/(images|uploads)\/[A-Za-z0-9._-]+$/
+const SUPABASE_PUBLIC_IMAGE_URL = /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/[a-z0-9_-]+\/[A-Za-z0-9._-]+$/i
+
+function isAllowedImageUrl(value) {
+  return IMAGE_PATH.test(value) || SUPABASE_PUBLIC_IMAGE_URL.test(value)
+}
 export const ICON_KEYS = ['building', 'hospital', 'utensils', 'briefcase', 'factory', 'package', 'flask', 'store', 'hotel', 'school']
 export const CONTENT_KEYS = ['hero', 'about', 'mission_vision', 'why_choose', 'equipment', 'contact', 'footer', 'social']
 export const ENQUIRY_STATUSES = ['pending', 'contacted', 'completed']
@@ -76,7 +81,7 @@ function validator() {
     },
     imagePath(input, key = 'imageUrl') {
       const value = input?.[key] == null ? '' : String(input[key]).trim()
-      if (value && !IMAGE_PATH.test(value)) {
+      if (value && !isAllowedImageUrl(value)) {
         fail(key, 'Image must be uploaded through the dashboard.')
         return ''
       }
@@ -188,7 +193,7 @@ export function validateContent(key, value) {
   }
   if (key === 'equipment' || key === 'why_choose') {
     for (const item of value.items || []) {
-      if (item?.imageUrl && !IMAGE_PATH.test(String(item.imageUrl))) {
+      if (item?.imageUrl && !isAllowedImageUrl(String(item.imageUrl))) {
         throw new HttpError(400, 'Images must be uploaded through the dashboard.', { value: 'Images must be uploaded through the dashboard.' })
       }
     }

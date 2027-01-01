@@ -13,29 +13,52 @@ const TYPES = {
 }
 
 function matchesSignature(buffer, type) {
+  if (!type || buffer.length < 12) return false
   const startsWith = type.magic.some((bytes) => bytes.every((byte, i) => buffer[i] === byte))
   if (!startsWith) return false
   if (!type.extra) return true
   return type.extra.bytes.every((byte, i) => buffer[type.extra.offset + i] === byte)
 }
 
-/** Accepts one JPEG, PNG or WebP file up to 5 MB, stored under a random name. */
+function randomFilename(mimetype) {
+  const type = TYPES[mimetype]
+  return `${crypto.randomBytes(16).toString('hex')}${type ? type.ext : ''}`
+}
+
+function imageFileFilter(req, file, cb) {
+  if (!TYPES[file.mimetype]) {
+    return cb(new HttpError(400, 'Upload a JPEG, PNG or WebP image.', { file: 'Unsupported file type.' }))
+  }
+  cb(null, true)
+}
+
+/** Accepts one JPEG, PNG or WebP file up to 5 MB, stored under a random name on local disk. */
 export function createUploader(uploadDir) {
   fs.mkdirSync(uploadDir, { recursive: true })
   return multer({
     storage: multer.diskStorage({
       destination: uploadDir,
-      filename: (req, file, cb) => {
-        const type = TYPES[file.mimetype]
-        cb(null, `${crypto.randomBytes(16).toString('hex')}${type ? type.ext : ''}`)
-      },
+      filename: (req, file, cb) => cb(null, randomFilename(file.mimetype)),
     }),
     limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
-    fileFilter: (req, file, cb) => {
-      if (!TYPES[file.mimetype]) return cb(new HttpError(400, 'Upload a JPEG, PNG or WebP image.', { file: 'Unsupported file type.' }))
-      cb(null, true)
-    },
+    fileFilter: imageFileFilter,
   })
+}
+
+/** Accepts one JPEG, PNG or WebP file up to 5 MB in memory for uploading to Supabase Storage. */
+export function createMemoryUploader() {
+  return multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
+    fileFilter: imageFileFilter,
+  })
+}
+
+/** Confirms an in-memory buffer really is the image type it claims to be. */
+export function verifyImageBuffer(buffer, mimetype) {
+  if (!matchesSignature(buffer, TYPES[mimetype])) {
+    throw new HttpError(400, 'The file is not a valid image.', { file: 'The file is not a valid image.' })
+  }
 }
 
 /** Confirms the saved file really is the image type it claims to be. */
@@ -52,6 +75,19 @@ export function verifyStoredImage(filePath, mimetype) {
     fs.rmSync(filePath, { force: true })
     throw new HttpError(400, 'The file is not a valid image.', { file: 'The file is not a valid image.' })
   }
+}
+
+export async function uploadToSupabaseStorage(supabase, bucket, file) {
+  verifyImageBuffer(file.buffer, file.mimetype)
+  const filename = randomFilename(file.mimetype)
+  const { error } = await supabase.storage.from(bucket).upload(filename, file.buffer, {
+    contentType: file.mimetype,
+    cacheControl: '31536000',
+    upsert: false,
+  })
+  if (error) throw error
+  const { data } = supabase.storage.from(bucket).getPublicUrl(filename)
+  return data.publicUrl
 }
 
 export function publicUploadPath(file) {
